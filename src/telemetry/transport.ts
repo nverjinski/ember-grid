@@ -26,7 +26,7 @@ export type TelemetryTransportEvent =
     }
   | {
       type: "error";
-      runId: number;
+      runId: number | null;
       message: string;
     };
 

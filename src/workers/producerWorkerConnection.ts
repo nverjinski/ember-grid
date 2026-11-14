@@ -25,10 +25,12 @@ export function connectProducerWorker(scope: ProducerWorkerScope): void {
   const runtime = createProducerWorkerRuntime(scope);
   const engine = new ProducerReplayEngine(emit, runtime);
 
+  // The worker emits ProducerWorkerEvents
   function emit(event: ProducerWorkerEvent): void {
     scope.postMessage(event);
   }
 
+  // The worker listens for ProducerWorkerCommands
   scope.addEventListener("message", (event: ProducerWorkerMessageEvent) => {
     if (isProducerWorkerCommand(event.data)) {
       engine.handle(event.data);
