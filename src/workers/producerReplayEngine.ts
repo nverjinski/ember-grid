@@ -135,18 +135,12 @@ export class ProducerReplayEngine {
   private pump(runId: number): void {
     let emittedMessagesCount = 0;
 
-    // TODO: This is your part.
-    //
-    // - Return unless this is still the active running run.
-    // - Convert elapsed runtime milliseconds to integer microseconds.
-    // - Emit due trace entries individually, advancing nextEntryIndex, but
-    //   never emit more than maxMessagesPerPump in this turn.
-    // - Emit one progress event after a turn that posted messages.
-    // - When every entry is posted, move to complete and emit complete.
-    // - Otherwise schedule the next turn. Use delay zero when the next entry
-    //   is already due; for a future entry, ceil its remaining microseconds
-    //   to milliseconds so the timer does not intentionally wake early.
-    if (this.runId === undefined || this.runId !== runId) return;
+    if (
+      this.runId === undefined ||
+      this.runId !== runId ||
+      this.state !== "running"
+    )
+      return;
     const elapsedIntegerMicroseconds = Math.floor(
       (this.runtime.nowMilliseconds() - this.startedAtMilliseconds) * 1000,
     );
