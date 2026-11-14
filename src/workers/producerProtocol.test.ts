@@ -75,6 +75,7 @@ describe("producer-worker event contract", () => {
       { type: "progress", runId: 7, postedCount: 1, totalCount: 3 },
       { type: "complete", runId: 7, postedCount: 3 },
       { type: "error", runId: 7, message: "invalid transition" },
+      { type: "error", runId: null, message: "invalid worker command" },
     ];
 
     expect(events.map(({ type }) => type)).toEqual([
@@ -83,6 +84,7 @@ describe("producer-worker event contract", () => {
       "telemetry",
       "progress",
       "complete",
+      "error",
       "error",
     ]);
   });

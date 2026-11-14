@@ -40,7 +40,8 @@ export type ProducerWorkerEvent =
     }
   | {
       type: "error";
-      runId: number;
+      /** Null when malformed input has no trustworthy run identity. */
+      runId: number | null;
       message: string;
     };
 
@@ -59,7 +60,12 @@ export function isProducerWorkerCommand(
   if (!Number.isSafeInteger(runId) || (runId as number) < 0) return false;
 
   if (type !== "configure") {
-    return type === "start" || type === "pause" || type === "reset" || type === "stop";
+    return (
+      type === "start" ||
+      type === "pause" ||
+      type === "reset" ||
+      type === "stop"
+    );
   }
 
   const trace = command.trace;
