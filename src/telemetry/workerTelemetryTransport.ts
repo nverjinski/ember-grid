@@ -47,9 +47,11 @@ export class WorkerTelemetryTransport implements TelemetryTransport {
   private readonly runId: number;
   private readonly worker: ProducerWorkerClient;
   private readonly nowMilliseconds: () => number;
+  private disposed = false;
   private readonly handleWorkerMessage = (
     messageEvent: ProducerWorkerMessageEvent,
   ): void => {
+    if (this.disposed) return;
     this.handleWorkerEvent(messageEvent.data);
   };
 
@@ -74,6 +76,7 @@ export class WorkerTelemetryTransport implements TelemetryTransport {
     type: T,
     listener: TelemetryTransportListener<T>,
   ): () => void {
+    if (this.disposed) return () => {};
     return this.channel.subscribe(type, listener);
   }
 
@@ -94,12 +97,20 @@ export class WorkerTelemetryTransport implements TelemetryTransport {
   }
 
   dispose(): void {
-    throw new Error("worker transport disposal is not implemented");
+    if (this.disposed) return;
+    this.disposed = true;
+    // remove the exact stored message listener
+    this.worker.removeEventListener("message", this.handleWorkerMessage);
+    // terminate the worker
+    this.worker.terminate();
+    // clear all subscribers
+    this.channel.clear();
   }
 
   private postLifecycleCommand(
     type: "start" | "pause" | "reset" | "stop",
   ): void {
+    if (this.disposed) return;
     this.worker.postMessage({ type, runId: this.runId });
   }
 

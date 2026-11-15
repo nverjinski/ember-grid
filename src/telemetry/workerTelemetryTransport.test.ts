@@ -18,6 +18,13 @@ const TRACE: readonly TraceEntry[] = [
 
 class FakeProducerWorker implements ProducerWorkerClient {
   readonly postedCommands: ProducerWorkerCommand[] = [];
+  terminateCount = 0;
+  addedMessageListener:
+    | ((event: { readonly data: ProducerWorkerEvent }) => void)
+    | undefined;
+  removedMessageListener:
+    | ((event: { readonly data: ProducerWorkerEvent }) => void)
+    | undefined;
   private messageListener:
     | ((event: { readonly data: ProducerWorkerEvent }) => void)
     | undefined;
@@ -31,17 +38,30 @@ class FakeProducerWorker implements ProducerWorkerClient {
     listener: (event: { readonly data: ProducerWorkerEvent }) => void,
   ): void {
     this.messageListener = listener;
+    this.addedMessageListener = listener;
   }
 
-  removeEventListener(): void {}
+  removeEventListener(
+    _type: "message",
+    listener: (event: { readonly data: ProducerWorkerEvent }) => void,
+  ): void {
+    this.removedMessageListener = listener;
+    if (this.messageListener === listener) this.messageListener = undefined;
+  }
 
-  terminate(): void {}
+  terminate(): void {
+    this.terminateCount += 1;
+  }
 
   emit(event: ProducerWorkerEvent): void {
     if (this.messageListener === undefined) {
       throw new Error("worker message listener is not registered");
     }
     this.messageListener({ data: event });
+  }
+
+  emitQueued(event: ProducerWorkerEvent): void {
+    this.addedMessageListener?.({ data: event });
   }
 }
 
@@ -151,5 +171,41 @@ describe("WorkerTelemetryTransport event translation", () => {
         message: "invalid producer worker command",
       },
     ]);
+  });
+});
+
+describe("WorkerTelemetryTransport disposal", () => {
+  it("removes its listener, terminates once, and clears subscribers", () => {
+    const { transport, worker } = createTransport();
+    const received: TelemetryTransportEvent[] = [];
+    transport.subscribe("telemetry", (event) => received.push(event));
+
+    transport.dispose();
+    transport.dispose();
+    worker.emitQueued({ type: "telemetry", runId: 7, json: '"late"' });
+
+    expect(worker.removedMessageListener).toBe(worker.addedMessageListener);
+    expect(worker.terminateCount).toBe(1);
+    expect(received).toEqual([]);
+  });
+
+  it("does not post lifecycle commands or retain subscribers after disposal", () => {
+    const { transport, worker } = createTransport();
+    const received: TelemetryTransportEvent[] = [];
+    worker.postedCommands.length = 0;
+
+    transport.dispose();
+    transport.start();
+    transport.pause();
+    transport.reset();
+    transport.stop();
+    const unsubscribe = transport.subscribe("state", (event) =>
+      received.push(event),
+    );
+    worker.emitQueued({ type: "state", runId: 7, state: "running" });
+    unsubscribe();
+
+    expect(worker.postedCommands).toEqual([]);
+    expect(received).toEqual([]);
   });
 });
