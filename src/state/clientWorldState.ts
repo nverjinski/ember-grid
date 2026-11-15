@@ -49,3 +49,30 @@ export function createClientWorldState(
     authoritativeWorldChecksum: message.authoritativeWorldChecksum,
   };
 }
+
+/** Applies one already-accepted delta batch to mutable client-owned state. */
+export function applyDeltaMessage(
+  state: ClientWorldState,
+  message: DeltaMessageV1,
+): void {
+  const { updates } = message;
+  updates.forEach((update) => {
+    if (update.entityType === "cell") {
+      const { entityType, ...cellState } = update;
+      state.cellsById.set(update.cellId, { ...cellState });
+    } else if (update.entityType === "sensor") {
+      const { entityType, ...sensorState } = update;
+      state.sensorsById.set(update.sensorId, { ...sensorState });
+    } else if (update.entityType === "wind") {
+      const { entityType, ...windState } = update;
+      state.wind = { ...windState };
+    }
+  });
+
+  state.lastAppliedSequenceNumber = message.sequenceNumber;
+
+  if (message.tickBatchIndex === message.tickBatchCount - 1) {
+    state.simulationTick = message.simulationTick;
+    state.authoritativeWorldChecksum = message.authoritativeWorldChecksum;
+  }
+}
