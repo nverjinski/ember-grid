@@ -127,3 +127,85 @@ describe("ClientTelemetryStore ingestion", () => {
     expect(store.getState()).toBe(stateBeforeFailure);
   });
 });
+
+describe("ClientTelemetryStore subscriptions and lifecycle", () => {
+  it("notifies subscribers after each successful message", () => {
+    const store = new ClientTelemetryStore();
+    const observedSequences: Array<number | undefined> = [];
+    store.subscribe(() =>
+      observedSequences.push(store.getState()?.lastAppliedSequenceNumber),
+    );
+
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE));
+    store.consume(serializeDeltaMessageV1(DELTA_MESSAGE));
+
+    expect(observedSequences).toEqual([0, 1]);
+  });
+
+  it("does not notify when ingestion fails", () => {
+    const store = new ClientTelemetryStore();
+    let notificationCount = 0;
+    store.subscribe(() => {
+      notificationCount += 1;
+    });
+
+    expect(() => store.consume("not json")).toThrow();
+
+    expect(notificationCount).toBe(0);
+  });
+
+  it("uses idempotent unsubscribe and a stable notification snapshot", () => {
+    const store = new ClientTelemetryStore();
+    const calls: string[] = [];
+    let unsubscribeSecond: () => void = () => undefined;
+
+    store.subscribe(() => {
+      calls.push("first");
+      unsubscribeSecond();
+    });
+    unsubscribeSecond = store.subscribe(() => calls.push("second"));
+
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE));
+    unsubscribeSecond();
+    store.consume(serializeDeltaMessageV1(DELTA_MESSAGE));
+
+    expect(calls).toEqual(["first", "second", "first"]);
+  });
+
+  it("resets observable state only when state exists", () => {
+    const store = new ClientTelemetryStore();
+    const observedStates: Array<"present" | "empty"> = [];
+    store.subscribe(() =>
+      observedStates.push(store.getState() === undefined ? "empty" : "present"),
+    );
+
+    store.reset();
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE));
+    store.reset();
+    store.reset();
+
+    expect(observedStates).toEqual(["present", "empty"]);
+    expect(store.getState()).toBeUndefined();
+  });
+
+  it("disposes idempotently and ignores all later work", () => {
+    const store = new ClientTelemetryStore();
+    let notificationCount = 0;
+    store.subscribe(() => {
+      notificationCount += 1;
+    });
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE));
+
+    store.dispose();
+    store.dispose();
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE));
+    store.reset();
+    const unsubscribe = store.subscribe(() => {
+      notificationCount += 1;
+    });
+    unsubscribe();
+
+    expect(store.getState()).toBeUndefined();
+    expect(notificationCount).toBe(1);
+  });
+});
