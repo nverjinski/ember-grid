@@ -59,13 +59,16 @@ export function applyDeltaMessage(
   updates.forEach((update) => {
     if (update.entityType === "cell") {
       const { entityType, ...cellState } = update;
-      state.cellsById.set(update.cellId, { ...cellState });
+      void entityType;
+      state.cellsById.set(update.cellId, cellState);
     } else if (update.entityType === "sensor") {
       const { entityType, ...sensorState } = update;
-      state.sensorsById.set(update.sensorId, { ...sensorState });
+      void entityType;
+      state.sensorsById.set(update.sensorId, sensorState);
     } else if (update.entityType === "wind") {
       const { entityType, ...windState } = update;
-      state.wind = { ...windState };
+      void entityType;
+      state.wind = windState;
     }
   });
 
