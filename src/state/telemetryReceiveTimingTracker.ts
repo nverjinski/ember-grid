@@ -39,7 +39,7 @@ function assertValidSample(sample: TelemetryReceiveTimingSample): void {
   }
 }
 
-/** Measures main-thread receive drift relative to the first observed message. */
+/** Measures main-thread expected/received drift relative to the first observed message. */
 export class TelemetryReceiveTimingTracker {
   private origin: TelemetryReceiveTimingSample | undefined;
   private observedCount = 0;
@@ -64,17 +64,13 @@ export class TelemetryReceiveTimingTracker {
     const logicalElapsedMicroseconds =
       sample.scheduledDeliveryOffsetMicroseconds -
       this.origin.scheduledDeliveryOffsetMicroseconds;
-    const actualElapsedMicroseconds =
-      Math.round(
-        (sample.receivedAtMilliseconds - this.origin.receivedAtMilliseconds) *
-          1000,
-      );
+    const actualElapsedMicroseconds = Math.round(
+      (sample.receivedAtMilliseconds - this.origin.receivedAtMilliseconds) *
+        1000,
+    );
     const scheduleDeviationMicroseconds =
       actualElapsedMicroseconds - logicalElapsedMicroseconds;
-    const latenessMicroseconds = Math.max(
-      0,
-      scheduleDeviationMicroseconds,
-    );
+    const latenessMicroseconds = Math.max(0, scheduleDeviationMicroseconds);
     const expectedReceivedAtMilliseconds =
       this.origin.receivedAtMilliseconds + logicalElapsedMicroseconds / 1000;
 
