@@ -1,5 +1,21 @@
 import { decodeTelemetryMessageV1 } from "../telemetry/decoding";
 import {
+  decideDeltaAdmission,
+  type TelemetryAdmissionReason,
+} from "./telemetryAdmission";
+import {
+  TelemetrySequenceTracker,
+  type TelemetrySequenceHealth,
+} from "./telemetrySequenceTracker";
+import {
+  TelemetryTickBatchTracker,
+  type TelemetryTickBatchHealth,
+} from "./telemetryTickBatchTracker";
+import {
+  TelemetryReceiveTimingTracker,
+  type TelemetryReceiveTimingHealth,
+} from "./telemetryReceiveTimingTracker";
+import {
   createClientWorldState,
   applyDeltaMessage,
   type ClientWorldState,
@@ -7,14 +23,37 @@ import {
 
 export type ClientTelemetryStoreListener = () => void;
 
+export interface ClientTelemetryHealth {
+  readonly sequence: TelemetrySequenceHealth;
+  readonly tickBatch: TelemetryTickBatchHealth;
+  readonly receiveTiming: TelemetryReceiveTimingHealth;
+  readonly needsSnapshot: boolean;
+  readonly lastRejection: TelemetryAdmissionReason | undefined;
+}
+
 /** Owns the client-side world reconstructed exclusively from telemetry. */
 export class ClientTelemetryStore {
   private state: ClientWorldState | undefined;
   private readonly listeners = new Set<ClientTelemetryStoreListener>();
+  private readonly sequenceTracker = new TelemetrySequenceTracker();
+  private readonly tickBatchTracker = new TelemetryTickBatchTracker();
+  private readonly timingTracker = new TelemetryReceiveTimingTracker();
+  private needsSnapshot = false;
+  private lastRejection: TelemetryAdmissionReason | undefined;
   private disposed = false;
 
   getState(): ClientWorldState | undefined {
     return this.state;
+  }
+
+  getHealth(): ClientTelemetryHealth {
+    return {
+      sequence: this.sequenceTracker.getHealth(),
+      tickBatch: this.tickBatchTracker.getHealth(),
+      receiveTiming: this.timingTracker.getHealth(),
+      needsSnapshot: this.needsSnapshot,
+      lastRejection: this.lastRejection,
+    };
   }
 
   subscribe(listener: ClientTelemetryStoreListener): () => void {
@@ -24,13 +63,23 @@ export class ClientTelemetryStore {
   }
 
   /** Decodes and immediately applies one delivered telemetry JSON string. */
-  consume(json: string): void {
+  consume(json: string, receivedAtMilliseconds = performance.now()): void {
     if (this.disposed) return;
 
     const telemetryMessage = decodeTelemetryMessageV1(json);
+    if (!Number.isFinite(receivedAtMilliseconds) || receivedAtMilliseconds < 0) {
+      throw new RangeError("receive time must be a non-negative finite number of milliseconds");
+    }
 
     if (telemetryMessage.kind === "snapshot") {
-      this.state = createClientWorldState(telemetryMessage);
+      const nextState = createClientWorldState(telemetryMessage);
+      this.clearHealth();
+      this.sequenceTracker.observe(telemetryMessage.sequenceNumber);
+      this.timingTracker.observe({
+        scheduledDeliveryOffsetMicroseconds: telemetryMessage.scheduledDeliveryOffsetMicroseconds,
+        receivedAtMilliseconds,
+      });
+      this.state = nextState;
       this.notify();
       return;
     }
@@ -61,15 +110,36 @@ export class ClientTelemetryStore {
       }
     }
 
+    const sequence = this.sequenceTracker.observe(telemetryMessage.sequenceNumber);
+    this.timingTracker.observe({
+      scheduledDeliveryOffsetMicroseconds: telemetryMessage.scheduledDeliveryOffsetMicroseconds,
+      receivedAtMilliseconds,
+    });
+    const batch = sequence.status === "in-order" && !this.needsSnapshot
+      ? this.tickBatchTracker.observe(telemetryMessage)
+      : undefined;
+    const decision = decideDeltaAdmission(sequence, batch, this.needsSnapshot);
+    this.needsSnapshot = decision.needsSnapshot;
+    if (!decision.admitted) {
+      this.lastRejection = decision.reason;
+      this.notify();
+      return;
+    }
+
+    this.lastRejection = undefined;
     applyDeltaMessage(state, telemetryMessage);
     this.notify();
   }
 
   reset(): void {
-    if (this.disposed || !this.state) return;
+    if (this.disposed) return;
+    const hadStateOrHealth = this.state !== undefined ||
+      this.sequenceTracker.getHealth().observedCount > 0 ||
+      this.needsSnapshot;
 
     this.state = undefined;
-    this.notify();
+    this.clearHealth();
+    if (hadStateOrHealth) this.notify();
   }
 
   dispose(): void {
@@ -77,7 +147,16 @@ export class ClientTelemetryStore {
 
     this.disposed = true;
     this.state = undefined;
+    this.clearHealth();
     this.listeners.clear();
+  }
+
+  private clearHealth(): void {
+    this.sequenceTracker.reset();
+    this.tickBatchTracker.reset();
+    this.timingTracker.reset();
+    this.needsSnapshot = false;
+    this.lastRejection = undefined;
   }
 
   private notify(): void {

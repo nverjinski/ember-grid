@@ -209,3 +209,121 @@ describe("ClientTelemetryStore subscriptions and lifecycle", () => {
     expect(notificationCount).toBe(1);
   });
 });
+
+describe("ClientTelemetryStore stream health", () => {
+  it("records timing and sequence health for clean delivery", () => {
+    const store = new ClientTelemetryStore();
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE), 100);
+    store.consume(serializeDeltaMessageV1(DELTA_MESSAGE), 101.1);
+
+    expect(store.getHealth()).toMatchObject({
+      sequence: { observedCount: 2, nextExpectedSequenceNumber: 2 },
+      tickBatch: { observedBatchCount: 1, completedTickCount: 1 },
+      receiveTiming: {
+        observedCount: 2,
+        latestLatenessMicroseconds: 1_000,
+      },
+      needsSnapshot: false,
+      lastRejection: undefined,
+    });
+  });
+
+  it("reports a gap and blocks later deltas until a fresh snapshot", () => {
+    const store = new ClientTelemetryStore();
+    const observations: Array<{ sequence: number | undefined; needsSnapshot: boolean }> = [];
+    store.subscribe(() => observations.push({
+      sequence: store.getState()?.lastAppliedSequenceNumber,
+      needsSnapshot: store.getHealth().needsSnapshot,
+    }));
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE), 100);
+
+    store.consume(serializeDeltaMessageV1({ ...DELTA_MESSAGE, sequenceNumber: 2 }), 101);
+    expect(store.getState()?.lastAppliedSequenceNumber).toBe(0);
+    expect(store.getHealth()).toMatchObject({
+      needsSnapshot: true,
+      lastRejection: "sequence-gap",
+      sequence: { gapCount: 1, missingSequenceCount: 1 },
+    });
+
+    store.consume(serializeDeltaMessageV1({ ...DELTA_MESSAGE, sequenceNumber: 3 }), 102);
+    expect(store.getState()?.lastAppliedSequenceNumber).toBe(0);
+    expect(store.getHealth().lastRejection).toBe("awaiting-snapshot");
+    expect(observations).toEqual([
+      { sequence: 0, needsSnapshot: false },
+      { sequence: 0, needsSnapshot: true },
+      { sequence: 0, needsSnapshot: true },
+    ]);
+
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE), 200);
+    store.consume(serializeDeltaMessageV1(DELTA_MESSAGE), 201);
+    expect(store.getHealth().needsSnapshot).toBe(false);
+    expect(store.getState()?.lastAppliedSequenceNumber).toBe(1);
+  });
+
+  it("discards a duplicate and resets world and health together", () => {
+    const store = new ClientTelemetryStore();
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE), 100);
+    store.consume(serializeDeltaMessageV1(DELTA_MESSAGE), 101);
+    const world = store.getState();
+
+    store.consume(serializeDeltaMessageV1(DELTA_MESSAGE), 102);
+    expect(store.getState()).toBe(world);
+    expect(store.getHealth()).toMatchObject({
+      sequence: { duplicateCount: 1 },
+      lastRejection: "duplicate",
+      needsSnapshot: false,
+    });
+
+    store.reset();
+    expect(store.getState()).toBeUndefined();
+    expect(store.getHealth()).toMatchObject({
+      sequence: { observedCount: 0 },
+      tickBatch: { observedBatchCount: 0 },
+      receiveTiming: { observedCount: 0 },
+      needsSnapshot: false,
+      lastRejection: undefined,
+    });
+  });
+
+  it("blocks an unexpected tick batch before it mutates the world", () => {
+    const store = new ClientTelemetryStore();
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE), 100);
+    store.consume(serializeDeltaMessageV1({
+      ...DELTA_MESSAGE,
+      tickBatchCount: 2,
+      tickBatchIndex: 1,
+    }), 101);
+
+    expect(store.getState()?.lastAppliedSequenceNumber).toBe(0);
+    expect(store.getHealth()).toMatchObject({
+      needsSnapshot: true,
+      lastRejection: "batch-anomaly",
+      tickBatch: { unexpectedBatchIndexCount: 1 },
+    });
+  });
+
+  it("leaves health and world unchanged for invalid input", () => {
+    const store = new ClientTelemetryStore();
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE), 100);
+    const world = store.getState();
+    const health = store.getHealth();
+
+    expect(() => store.consume("not json", 101)).toThrow();
+    expect(() => store.consume(serializeDeltaMessageV1(DELTA_MESSAGE), -1)).toThrow();
+    expect(() => store.consume(serializeDeltaMessageV1({
+      ...DELTA_MESSAGE,
+      updates: [{
+        entityType: "cell",
+        cellId: 99,
+        surfaceFuelLoadGramsPerSquareMeter: 700,
+        fuelMoisturePermille: 100,
+        temperatureDeciCelsius: 250,
+        smokeDensityIndex: 30,
+        fireIntensityIndex: 90,
+      }],
+    }), 101)).toThrow();
+
+    expect(store.getState()).toBe(world);
+    expect(store.getHealth()).toEqual(health);
+  });
+});
