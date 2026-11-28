@@ -6,7 +6,7 @@ The project preserves each implementation strategy as a selectable comparison po
 
 ## Project status
 
-Phases 0 and 1 are complete. The repository now includes the benchmark contract and a deterministic wildfire-response simulation with a minimal interactive grid. Telemetry delivery, renderer comparisons, workers, and production deployment remain deferred to later phases in [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md).
+Phases 0, 1, and 2 are complete. EmberGrid now generates a deterministic telemetry trace from the wildfire simulation and replays its serialized JSON messages through a producer Web Worker. The main thread validates and applies those messages to a separate client world. The SVG renderer, performance comparison modes, and production deployment remain in later phases of [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md).
 
 Current foundation:
 
@@ -19,6 +19,11 @@ Current foundation:
 - a fixed-step, double-buffered fire simulation with scheduled scenario events
 - authoritative state checksums and golden fixtures for two seeds
 - a minimal play, pause, step, reset, and jump-to-tick interface
+- protocol-v1 snapshots and delta batches with deterministic trace generation
+- finite producer-worker replay with start, pause, reset, and stop controls
+- client-owned state reconstruction, sequence health, and replay diagnostics
+
+The page's text grid is an independent simulation preview. Generating a trace does not move that grid, and replaying the trace currently shows client progress through counters and the reconstructed tick. Phase 3 will render the client world itself. The worker is the repeatable source of incoming messages; it is not a WebSocket connection or the later consumer-worker optimization.
 
 TypeScript 7 provides the native `tsc` build compiler. The TypeScript 6 compatibility package is installed alongside it so API-dependent tooling such as `typescript-eslint` can operate during the TypeScript 7 transition.
 

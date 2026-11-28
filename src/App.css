@@ -68,6 +68,49 @@
   align-items: start;
 }
 
+.replay-card {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+  margin-bottom: 28px;
+  padding: 28px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: 0 24px 80px rgb(0 0 0 / 20%);
+}
+
+.replay-card h2 {
+  margin: 0 0 8px;
+  font-size: 1.3rem;
+}
+
+.replay-explanation {
+  max-width: 56ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.simulation-details {
+  margin-top: 22px;
+}
+
+.simulation-details > summary {
+  width: fit-content;
+  padding: 10px 0;
+  color: var(--ember-light);
+  cursor: pointer;
+  font: 600 0.82rem/1.4 var(--mono);
+}
+
+.simulation-details > p {
+  max-width: 72ch;
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
 .world-card,
 .control-card {
   border: 1px solid var(--border);
@@ -224,21 +267,30 @@ button:disabled {
 
 .trace-form {
   display: grid;
-  gap: 8px;
-  padding-top: 22px;
-  border-top: 1px solid var(--border);
+  gap: 16px;
+  align-content: start;
 }
 
-.trace-form label {
-  margin-top: 6px;
+.trace-fields {
+  display: grid;
+  gap: 10px;
+}
+
+.trace-fields label {
+  display: grid;
+  gap: 6px;
   color: var(--muted);
   font: 0.7rem/1.2 var(--mono);
 }
 
-.trace-form input {
+.trace-fields input {
   width: 100%;
   padding: 0 12px;
   box-sizing: border-box;
+}
+
+.trace-form > button {
+  justify-self: start;
 }
 
 .trace-error {
@@ -252,6 +304,36 @@ button:disabled {
   gap: 10px;
   color: var(--muted);
   font: 0.72rem/1.5 var(--mono);
+}
+
+.replay-panel {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  padding-left: 28px;
+  border-left: 1px solid var(--border);
+}
+
+.replay-panel p {
+  margin: 0;
+  color: var(--muted);
+  font: 0.76rem/1.4 var(--mono);
+}
+
+.replay-panel .replay-explanation {
+  font: 0.86rem/1.5 var(--sans);
+}
+
+.replay-empty {
+  padding: 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 9px;
+}
+
+.replay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .metrics {
@@ -332,6 +414,8 @@ button:disabled {
 @media (max-width: 900px) {
   .app-shell { padding-top: 32px; }
   .hero { align-items: start; flex-direction: column; }
+  .replay-card { grid-template-columns: 1fr; }
+  .replay-panel { padding: 22px 0 0; border-left: 0; border-top: 1px solid var(--border); }
   .workspace { grid-template-columns: 1fr; }
   .control-card { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metrics, .timeline, .checksum { grid-column: 1 / -1; }

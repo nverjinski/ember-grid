@@ -56,6 +56,12 @@ export class ClientTelemetryStore {
     };
   }
 
+  /** Re-anchor receive timing after a replay pause without erasing totals. */
+  beginTimingSegment(): void {
+    if (this.disposed) return;
+    this.timingTracker.beginSegment();
+  }
+
   subscribe(listener: ClientTelemetryStoreListener): () => void {
     if (this.disposed) return () => {};
     this.listeners.add(listener);
