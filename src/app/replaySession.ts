@@ -1,4 +1,5 @@
 import { ClientTelemetryStore } from "../state/clientTelemetryStore";
+import type { ClientWorldState } from "../state/clientWorldState";
 import type { TraceEntry } from "../telemetry/trace";
 import type { TelemetryTransport, TelemetryTransportState } from "../telemetry/transport";
 import { WorkerTelemetryTransport } from "../telemetry/workerTelemetryTransport";
@@ -81,6 +82,30 @@ export class ReplaySession {
     if (!this.disposed && ["ready", "running", "paused"].includes(this.state)) {
       this.transport.stop();
     }
+  }
+
+  /** Borrow the current client world for reading; the store owns its mutations. */
+  getClientState(): ClientWorldState | undefined {
+    return this.store.getState();
+  }
+
+  /** Notify a renderer only when client state changes, including when reset clears it. */
+  subscribeClientState(listener: (state: ClientWorldState | undefined) => void): () => void {
+    if (this.disposed) return () => {};
+
+    let previousState = this.store.getState();
+    // Accepted deltas mutate the same state object, so retain its sequence separately.
+    let previousSequence = previousState?.lastAppliedSequenceNumber;
+
+    return this.store.subscribe(() => {
+      const state = this.store.getState();
+      const sequence = state?.lastAppliedSequenceNumber;
+      if (state === previousState && sequence === previousSequence) return;
+
+      previousState = state;
+      previousSequence = sequence;
+      listener(state);
+    });
   }
 
   getSnapshot(): ReplaySessionSnapshot {

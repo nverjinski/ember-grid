@@ -35,6 +35,56 @@ function trace(): readonly TraceEntry[] {
 }
 
 describe("ReplaySession", () => {
+  it("exposes accepted client-state changes without notifying for rejected deltas", () => {
+    const entries = trace();
+    const transport = new FakeTransport();
+    const session = new ReplaySession(entries, 7, transport);
+    const observedSequences: Array<number | undefined> = [];
+    session.subscribeClientState((state) => observedSequences.push(state?.lastAppliedSequenceNumber));
+
+    expect(session.getClientState()).toBeUndefined();
+    expect(observedSequences).toEqual([]);
+
+    transport.emit({ type: "telemetry", runId: 8, json: entries[0].json, receivedAtMilliseconds: 100 });
+    expect(observedSequences).toEqual([]);
+
+    transport.emit({ type: "telemetry", runId: 7, json: entries[0].json, receivedAtMilliseconds: 100 });
+    transport.emit({ type: "telemetry", runId: 7, json: entries[1].json, receivedAtMilliseconds: 101 });
+    transport.emit({ type: "telemetry", runId: 7, json: entries[1].json, receivedAtMilliseconds: 102 });
+
+    expect(session.getClientState()?.lastAppliedSequenceNumber).toBe(1);
+    expect(observedSequences).toEqual([0, 1]);
+
+    session.reset();
+    session.reset();
+    expect(session.getClientState()).toBeUndefined();
+    expect(observedSequences).toEqual([0, 1, undefined]);
+  });
+
+  it("reports a fresh snapshot and stops notifying after unsubscribe or disposal", () => {
+    const entries = trace();
+    const transport = new FakeTransport();
+    const session = new ReplaySession(entries, 7, transport);
+    const observedStates = [] as Array<ReturnType<ReplaySession["getClientState"]>>;
+    const unsubscribe = session.subscribeClientState((state) => observedStates.push(state));
+
+    transport.emit({ type: "telemetry", runId: 7, json: entries[0].json, receivedAtMilliseconds: 100 });
+    transport.emit({ type: "telemetry", runId: 7, json: entries[0].json, receivedAtMilliseconds: 101 });
+    expect(observedStates).toHaveLength(2);
+    expect(observedStates[0]).not.toBe(observedStates[1]);
+
+    unsubscribe();
+    unsubscribe();
+    transport.emit({ type: "telemetry", runId: 7, json: entries[1].json, receivedAtMilliseconds: 102 });
+    expect(observedStates).toHaveLength(2);
+
+    session.dispose();
+    transport.emit({ type: "telemetry", runId: 7, json: entries[0].json, receivedAtMilliseconds: 103 });
+    session.subscribeClientState(() => observedStates.push(session.getClientState()));
+    expect(observedStates).toHaveLength(2);
+    expect(session.getClientState()).toBeUndefined();
+  });
+
   it("counts posted and received messages independently and hydrates the client", () => {
     const entries = trace();
     const transport = new FakeTransport();
