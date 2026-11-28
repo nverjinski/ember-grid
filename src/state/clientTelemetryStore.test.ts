@@ -68,8 +68,9 @@ describe("ClientTelemetryStore ingestion", () => {
     const store = new ClientTelemetryStore();
     expect(store.getState()).toBeUndefined();
 
-    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE));
+    const result = store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE));
 
+    expect(result).toEqual({ status: "applied", kind: "snapshot", appliedEntityUpdateCount: 0 });
     expect(store.getState()?.cellsById.get(0)?.fireIntensityIndex).toBe(0);
     expect(store.getState()?.lastAppliedSequenceNumber).toBe(0);
   });
@@ -78,8 +79,9 @@ describe("ClientTelemetryStore ingestion", () => {
     const store = new ClientTelemetryStore();
     store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE));
 
-    store.consume(serializeDeltaMessageV1(DELTA_MESSAGE));
+    const result = store.consume(serializeDeltaMessageV1(DELTA_MESSAGE));
 
+    expect(result).toEqual({ status: "applied", kind: "delta", appliedEntityUpdateCount: 1 });
     expect(store.getState()?.cellsById.get(0)?.fireIntensityIndex).toBe(90);
     expect(store.getState()?.simulationTick).toBe(1);
     expect(store.getState()?.lastAppliedSequenceNumber).toBe(1);
@@ -266,7 +268,8 @@ describe("ClientTelemetryStore stream health", () => {
     store.consume(serializeDeltaMessageV1(DELTA_MESSAGE), 101);
     const world = store.getState();
 
-    store.consume(serializeDeltaMessageV1(DELTA_MESSAGE), 102);
+    const result = store.consume(serializeDeltaMessageV1(DELTA_MESSAGE), 102);
+    expect(result).toEqual({ status: "rejected", reason: "duplicate" });
     expect(store.getState()).toBe(world);
     expect(store.getHealth()).toMatchObject({
       sequence: { duplicateCount: 1 },
@@ -283,6 +286,19 @@ describe("ClientTelemetryStore stream health", () => {
       needsSnapshot: false,
       lastRejection: undefined,
     });
+  });
+
+  it("reports an accepted empty delta as a message with zero entity updates", () => {
+    const store = new ClientTelemetryStore();
+    store.consume(serializeSnapshotMessageV1(SNAPSHOT_MESSAGE), 100);
+
+    const result = store.consume(serializeDeltaMessageV1({
+      ...DELTA_MESSAGE,
+      updates: [],
+    }), 101);
+
+    expect(result).toEqual({ status: "applied", kind: "delta", appliedEntityUpdateCount: 0 });
+    expect(store.getState()?.lastAppliedSequenceNumber).toBe(1);
   });
 
   it("blocks an unexpected tick batch before it mutates the world", () => {

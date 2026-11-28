@@ -23,6 +23,17 @@ import {
 
 export type ClientTelemetryStoreListener = () => void;
 
+export type ClientTelemetryIngestionResult =
+  | {
+      readonly status: "applied";
+      readonly kind: "snapshot" | "delta";
+      readonly appliedEntityUpdateCount: number;
+    }
+  | {
+      readonly status: "rejected";
+      readonly reason: TelemetryAdmissionReason;
+    };
+
 export interface ClientTelemetryHealth {
   readonly sequence: TelemetrySequenceHealth;
   readonly tickBatch: TelemetryTickBatchHealth;
@@ -68,8 +79,8 @@ export class ClientTelemetryStore {
     return () => this.listeners.delete(listener);
   }
 
-  /** Decodes and immediately applies one delivered telemetry JSON string. */
-  consume(json: string, receivedAtMilliseconds = performance.now()): void {
+  /** Decodes one JSON string and reports whether it changed client state. */
+  consume(json: string, receivedAtMilliseconds = performance.now()): ClientTelemetryIngestionResult | undefined {
     if (this.disposed) return;
 
     const telemetryMessage = decodeTelemetryMessageV1(json);
@@ -87,7 +98,7 @@ export class ClientTelemetryStore {
       });
       this.state = nextState;
       this.notify();
-      return;
+      return { status: "applied", kind: "snapshot", appliedEntityUpdateCount: 0 };
     }
 
     const state = this.state;
@@ -129,12 +140,17 @@ export class ClientTelemetryStore {
     if (!decision.admitted) {
       this.lastRejection = decision.reason;
       this.notify();
-      return;
+      return { status: "rejected", reason: decision.reason };
     }
 
     this.lastRejection = undefined;
     applyDeltaMessage(state, telemetryMessage);
     this.notify();
+    return {
+      status: "applied",
+      kind: "delta",
+      appliedEntityUpdateCount: telemetryMessage.updates.length,
+    };
   }
 
   reset(): void {

@@ -9,6 +9,9 @@ export interface ReplaySessionSnapshot {
   readonly postedCount: number;
   readonly totalCount: number;
   readonly receivedCount: number;
+  readonly appliedCount: number;
+  readonly appliedEntityUpdateCount: number;
+  readonly rejectedCount: number;
   readonly lateMessageCount: number;
   readonly latestLatenessMicroseconds: number;
   readonly needsSnapshot: boolean;
@@ -24,6 +27,9 @@ export class ReplaySession {
   private state: TelemetryTransportState = "idle";
   private postedCount = 0;
   private receivedCount = 0;
+  private appliedCount = 0;
+  private appliedEntityUpdateCount = 0;
+  private rejectedCount = 0;
   private error: string | undefined;
   private disposed = false;
   private readonly totalCount: number;
@@ -46,7 +52,13 @@ export class ReplaySession {
         this.receivedCount++;
         if (this.error !== undefined) return;
         try {
-          this.store.consume(event.json, event.receivedAtMilliseconds);
+          const result = this.store.consume(event.json, event.receivedAtMilliseconds);
+          if (result?.status === "applied") {
+            this.appliedCount++;
+            this.appliedEntityUpdateCount += result.appliedEntityUpdateCount;
+          } else if (result?.status === "rejected") {
+            this.rejectedCount++;
+          }
         } catch (error) {
           this.error = error instanceof Error ? error.message : "Telemetry ingestion failed";
           this.transport.stop();
@@ -74,6 +86,9 @@ export class ReplaySession {
     this.store.reset();
     this.postedCount = 0;
     this.receivedCount = 0;
+    this.appliedCount = 0;
+    this.appliedEntityUpdateCount = 0;
+    this.rejectedCount = 0;
     this.error = undefined;
     this.transport.reset();
   }
@@ -116,6 +131,9 @@ export class ReplaySession {
       postedCount: this.postedCount,
       totalCount: this.totalCount,
       receivedCount: this.receivedCount,
+      appliedCount: this.appliedCount,
+      appliedEntityUpdateCount: this.appliedEntityUpdateCount,
+      rejectedCount: this.rejectedCount,
       lateMessageCount: timing.lateMessageCount,
       latestLatenessMicroseconds: timing.latestLatenessMicroseconds,
       needsSnapshot: health.needsSnapshot,

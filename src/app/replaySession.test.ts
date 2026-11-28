@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createTrace, type TraceEntry } from "../telemetry/trace";
+import type { DeltaMessageV1 } from "../telemetry/protocol";
 import {
   TelemetryEventChannel,
   type TelemetryTransport,
@@ -54,11 +55,23 @@ describe("ReplaySession", () => {
 
     expect(session.getClientState()?.lastAppliedSequenceNumber).toBe(1);
     expect(observedSequences).toEqual([0, 1]);
+    expect(session.getSnapshot()).toMatchObject({
+      receivedCount: 3,
+      appliedCount: 2,
+      appliedEntityUpdateCount: (JSON.parse(entries[1].json) as DeltaMessageV1).updates.length,
+      rejectedCount: 1,
+    });
 
     session.reset();
     session.reset();
     expect(session.getClientState()).toBeUndefined();
     expect(observedSequences).toEqual([0, 1, undefined]);
+    expect(session.getSnapshot()).toMatchObject({
+      receivedCount: 0,
+      appliedCount: 0,
+      appliedEntityUpdateCount: 0,
+      rejectedCount: 0,
+    });
   });
 
   it("reports a fresh snapshot and stops notifying after unsubscribe or disposal", () => {
@@ -104,10 +117,34 @@ describe("ReplaySession", () => {
       state: "complete",
       postedCount: entries.length,
       receivedCount: entries.length,
+      appliedCount: entries.length,
+      appliedEntityUpdateCount: entries.slice(1).reduce(
+        (total, entry) => total + (JSON.parse(entry.json) as DeltaMessageV1).updates.length,
+        0,
+      ),
+      rejectedCount: 0,
       clientTick: 1,
       needsSnapshot: false,
       error: undefined,
     });
+  });
+
+  it("keeps a decode failure separate from decoded-message rejections", () => {
+    const entries = trace();
+    const transport = new FakeTransport();
+    const session = new ReplaySession(entries, 7, transport);
+
+    transport.emit({ type: "telemetry", runId: 7, json: entries[0].json, receivedAtMilliseconds: 100 });
+    transport.emit({ type: "telemetry", runId: 7, json: "not json", receivedAtMilliseconds: 101 });
+
+    expect(session.getSnapshot()).toMatchObject({
+      receivedCount: 2,
+      appliedCount: 1,
+      appliedEntityUpdateCount: 0,
+      rejectedCount: 0,
+    });
+    expect(session.getSnapshot().error).toBeDefined();
+    expect(transport.commands).toEqual(["stop"]);
   });
 
   it("reanchors timing on resume and clears counters on reset", () => {
