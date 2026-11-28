@@ -141,9 +141,8 @@ function App() {
       const preview = createTracePreview(traceControls)
       traceEntries.current = preview.entries
       setTraceSummary({
-        messageCount: preview.messageCount,
-        deltaMessageCount: preview.deltaMessageCount,
         scheduledDurationSeconds: preview.scheduledDurationSeconds,
+        diagnostics: preview.diagnostics,
       })
       setTraceError(undefined)
     } catch (error) {
@@ -266,7 +265,14 @@ function App() {
             <button type="submit">Generate trace</button>
             {traceError && <p className="trace-error" role="alert">{traceError}</p>}
             {traceSummary && <output className="trace-summary">
-              {traceSummary.messageCount.toLocaleString()} messages ({traceSummary.deltaMessageCount.toLocaleString()} deltas) · {traceSummary.scheduledDurationSeconds.toFixed(2)}s scheduled
+              <span>Generated trace · {traceSummary.scheduledDurationSeconds.toFixed(2)}s scheduled</span>
+              <dl className="metrics">
+                <div><dt>Messages</dt><dd>{traceSummary.diagnostics.generatedMessageCount.toLocaleString()}</dd></div>
+                <div><dt>Delta messages</dt><dd>{traceSummary.diagnostics.deltaMessageCount.toLocaleString()}</dd></div>
+                <div><dt>Entity updates</dt><dd>{traceSummary.diagnostics.entityUpdateCount.toLocaleString()}</dd></div>
+                <div><dt>Target messages/s</dt><dd>{traceSummary.diagnostics.intendedMessagesPerSecond.toLocaleString()}</dd></div>
+                <div><dt>Nominal updates/s</dt><dd>{Math.round(traceSummary.diagnostics.nominalEntityUpdatesPerSecond).toLocaleString()}</dd></div>
+              </dl>
             </output>}
           </form>
 

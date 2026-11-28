@@ -248,6 +248,8 @@ button:disabled {
 }
 
 .trace-summary {
+  display: grid;
+  gap: 10px;
   color: var(--muted);
   font: 0.72rem/1.5 var(--mono);
 }

@@ -12,8 +12,8 @@ describe("createTracePreview", () => {
       kind: "snapshot",
       sequenceNumber: 0,
     });
-    expect(preview.messageCount).toBe(preview.entries.length);
-    expect(preview.deltaMessageCount).toBe(preview.entries.length - 1);
+    expect(preview.diagnostics.generatedMessageCount).toBe(preview.entries.length);
+    expect(preview.diagnostics.deltaMessageCount).toBe(preview.entries.length - 1);
     const lastEntry = preview.entries.at(-1);
     if (lastEntry === undefined) throw new Error("trace is empty");
     expect(preview.scheduledDurationSeconds).toBe(
