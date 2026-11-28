@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import './App.css'
+import { DEFAULT_TRACE_CONTROLS, MAX_CONTROL_MESSAGE_RATE, MAX_CONTROL_UPDATES_PER_MESSAGE, type TraceControls } from './app/traceControls'
+import { createTracePreview, type TracePreview } from './app/tracePreview'
 import { checksumWorld } from './simulation/checksum'
 import { FUEL_BED_PROFILES } from './simulation/fuelBeds'
 import { createWildfireResponseScenario } from './simulation/scenarios'
@@ -80,6 +82,10 @@ function App() {
   const [simulation] = useState(createDemoSimulation)
   const [isPlaying, setIsPlaying] = useState(false)
   const [jumpTick, setJumpTick] = useState(50)
+  const [traceControls, setTraceControls] = useState<TraceControls>(DEFAULT_TRACE_CONTROLS)
+  const [traceSummary, setTraceSummary] = useState<Omit<TracePreview, 'entries'> | undefined>()
+  const [traceError, setTraceError] = useState<string | undefined>()
+  const traceEntries = useRef<TracePreview['entries'] | undefined>(undefined)
   const [world, setWorld] = useState<WorldState>(() => ({
     ...simulation.world,
   }))
@@ -127,6 +133,31 @@ function App() {
     simulation.advanceToTick(targetTick)
     setJumpTick(targetTick)
     refresh()
+  }
+
+  const generateTrace = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    try {
+      const preview = createTracePreview(traceControls)
+      traceEntries.current = preview.entries
+      setTraceSummary({
+        messageCount: preview.messageCount,
+        deltaMessageCount: preview.deltaMessageCount,
+        scheduledDurationSeconds: preview.scheduledDurationSeconds,
+      })
+      setTraceError(undefined)
+    } catch (error) {
+      traceEntries.current = undefined
+      setTraceSummary(undefined)
+      setTraceError(error instanceof Error ? error.message : 'Could not generate trace')
+    }
+  }
+
+  const updateTraceControl = (field: keyof TraceControls, value: number) => {
+    setTraceControls((current) => ({ ...current, [field]: value }))
+    traceEntries.current = undefined
+    setTraceSummary(undefined)
+    setTraceError(undefined)
   }
 
   return (
@@ -213,6 +244,30 @@ function App() {
               />
               <button type="submit">Jump</button>
             </div>
+          </form>
+
+          <form className="trace-form" onSubmit={generateTrace}>
+            <div>
+              <p className="section-label">Worker replay</p>
+              <h2>Trace workload</h2>
+            </div>
+            <label htmlFor="trace-seed">Scenario seed</label>
+            <input id="trace-seed" type="number" min="0" max="4294967295" step="1"
+              value={traceControls.seed}
+              onChange={(event) => updateTraceControl('seed', Number(event.target.value))} />
+            <label htmlFor="trace-rate">Target messages / second</label>
+            <input id="trace-rate" type="number" min="1" max={MAX_CONTROL_MESSAGE_RATE} step="1"
+              value={traceControls.messagesPerSecond}
+              onChange={(event) => updateTraceControl('messagesPerSecond', Number(event.target.value))} />
+            <label htmlFor="trace-batch">Updates / message</label>
+            <input id="trace-batch" type="number" min="1" max={MAX_CONTROL_UPDATES_PER_MESSAGE} step="1"
+              value={traceControls.updatesPerMessage}
+              onChange={(event) => updateTraceControl('updatesPerMessage', Number(event.target.value))} />
+            <button type="submit">Generate trace</button>
+            {traceError && <p className="trace-error" role="alert">{traceError}</p>}
+            {traceSummary && <output className="trace-summary">
+              {traceSummary.messageCount.toLocaleString()} messages ({traceSummary.deltaMessageCount.toLocaleString()} deltas) · {traceSummary.scheduledDurationSeconds.toFixed(2)}s scheduled
+            </output>}
           </form>
 
           <dl className="metrics">

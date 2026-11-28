@@ -222,6 +222,36 @@ button:disabled {
   box-sizing: border-box;
 }
 
+.trace-form {
+  display: grid;
+  gap: 8px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+}
+
+.trace-form label {
+  margin-top: 6px;
+  color: var(--muted);
+  font: 0.7rem/1.2 var(--mono);
+}
+
+.trace-form input {
+  width: 100%;
+  padding: 0 12px;
+  box-sizing: border-box;
+}
+
+.trace-error {
+  margin: 0;
+  color: var(--ember);
+  font-size: 0.78rem;
+}
+
+.trace-summary {
+  color: var(--muted);
+  font: 0.72rem/1.5 var(--mono);
+}
+
 .metrics {
   display: grid;
   gap: 0;
