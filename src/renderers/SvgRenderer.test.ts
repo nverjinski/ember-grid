@@ -23,5 +23,23 @@ describe("SvgRenderer mount lifecycle", () => {
     renderer.dispose();
     renderer.dispose();
     expect(svg.remove).toHaveBeenCalledTimes(1);
+    expect(() => renderer.initialize(container)).toThrow("SvgRenderer has been disposed");
+    expect(appendChild).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("SvgRenderer sizing", () => {
+  it("maps grid dimensions to the SVG viewBox", () => {
+    const svg = { setAttribute: vi.fn(), remove: vi.fn() };
+    const container = {
+      ownerDocument: { createElementNS: () => svg },
+      appendChild: vi.fn(),
+    } as unknown as HTMLElement;
+    const renderer = new SvgRenderer();
+
+    renderer.initialize(container);
+    renderer.resize({ width: 32, height: 20 });
+
+    expect(svg.setAttribute).toHaveBeenCalledWith("viewBox", "0 0 32 20");
   });
 });
