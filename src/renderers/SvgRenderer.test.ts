@@ -1,8 +1,78 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { SvgRenderer } from "./SvgRenderer";
+import type { ClientWorldState } from "../state/clientWorldState";
+import type { CellStateV1 } from "../telemetry/protocol";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+
+class FakeSvgElement {
+  readonly localName: string;
+  readonly ownerDocument: FakeSvgDocument;
+  readonly attributes = new Map<string, string>();
+  readonly children: FakeSvgElement[] = [];
+  parent: FakeSvgElement | undefined;
+
+  constructor(localName: string, ownerDocument: FakeSvgDocument) {
+    this.localName = localName;
+    this.ownerDocument = ownerDocument;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+
+  appendChild(child: FakeSvgElement): FakeSvgElement {
+    child.parent = this;
+    this.children.push(child);
+    return child;
+  }
+
+  remove(): void {
+    if (!this.parent) return;
+    this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = undefined;
+  }
+
+  descendantsNamed(name: string): FakeSvgElement[] {
+    return this.children.flatMap((child) => [
+      ...(child.localName === name ? [child] : []),
+      ...child.descendantsNamed(name),
+    ]);
+  }
+}
+
+class FakeSvgDocument {
+  createElementNS(namespace: string, name: string): FakeSvgElement {
+    if (namespace !== SVG_NAMESPACE) throw new Error("expected SVG namespace");
+    return new FakeSvgElement(name, this);
+  }
+}
+
+function makeWorld(width: number, height: number): ClientWorldState {
+  const cellsById = new Map<number, CellStateV1>();
+  for (let cellId = 0; cellId < width * height; cellId++) {
+    cellsById.set(cellId, {
+      cellId,
+      surfaceFuelLoadGramsPerSquareMeter: 780,
+      fuelMoisturePermille: 120,
+      temperatureDeciCelsius: 200,
+      smokeDensityIndex: 0,
+      fireIntensityIndex: 0,
+    });
+  }
+
+  return {
+    dimensions: { width, height },
+    fuelBedCodeByCellId: Array(width * height).fill(0),
+    cellsById,
+    sensorsById: new Map(),
+    wind: { direction: "north", speedCentimetersPerSecond: 300 },
+    simulationTick: 0,
+    lastAppliedSequenceNumber: 0,
+    authoritativeWorldChecksum: "0123456789abcdef",
+  };
+}
 
 describe("SvgRenderer mount lifecycle", () => {
   it("mounts one SVG in the container and disposes idempotently", () => {
@@ -41,5 +111,48 @@ describe("SvgRenderer sizing", () => {
     renderer.resize({ width: 32, height: 20 });
 
     expect(svg.setAttribute).toHaveBeenCalledWith("viewBox", "0 0 32 20");
+  });
+
+  it("sizes from the client world when render is called", () => {
+    const document = new FakeSvgDocument();
+    const container = new FakeSvgElement("div", document);
+    const renderer = new SvgRenderer();
+
+    renderer.initialize(container as unknown as HTMLElement);
+    renderer.render(makeWorld(2, 1));
+
+    expect(container.children[0].attributes.get("viewBox")).toBe("0 0 2 1");
+  });
+});
+
+describe("SvgRenderer cell geometry", () => {
+  it("places one unit rectangle per cell and reuses it on the next render", () => {
+    const document = new FakeSvgDocument();
+    const container = new FakeSvgElement("div", document);
+    const renderer = new SvgRenderer();
+    const world = makeWorld(2, 2);
+
+    renderer.initialize(container as unknown as HTMLElement);
+    renderer.render(world);
+
+    const svg = container.children[0];
+    const firstRects = svg.descendantsNamed("rect");
+    expect(firstRects).toHaveLength(4);
+    expect(firstRects.map((rect) => [
+      rect.attributes.get("x"),
+      rect.attributes.get("y"),
+      rect.attributes.get("width"),
+      rect.attributes.get("height"),
+    ])).toEqual([
+      ["0", "0", "1", "1"],
+      ["1", "0", "1", "1"],
+      ["0", "1", "1", "1"],
+      ["1", "1", "1", "1"],
+    ]);
+
+    renderer.render(world);
+    const secondRects = svg.descendantsNamed("rect");
+    expect(secondRects).toHaveLength(4);
+    secondRects.forEach((rect, index) => expect(rect).toBe(firstRects[index]));
   });
 });
