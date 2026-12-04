@@ -38,11 +38,17 @@ export class SvgRenderer {
 
     this.resize(world.dimensions);
 
-    // initialize cells if they dont exist, otherwise redraw them
+    // Keep cell nodes for IDs that still exist and remove nodes beyond the new grid.
     const cells = this.cells ?? (this.cells = []);
+    const cellCount = world.dimensions.width * world.dimensions.height;
+    for (let cellId = cells.length - 1; cellId >= cellCount; cellId--) {
+      cells[cellId].remove();
+    }
+    cells.length = Math.min(cells.length, cellCount);
+
     for (
       let cellId = 0;
-      cellId < world.dimensions.width * world.dimensions.height;
+      cellId < cellCount;
       cellId++
     ) {
       let rect = cells[cellId];

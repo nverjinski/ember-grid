@@ -155,6 +155,36 @@ describe("SvgRenderer cell geometry", () => {
     expect(secondRects).toHaveLength(4);
     secondRects.forEach((rect, index) => expect(rect).toBe(firstRects[index]));
   });
+
+  it("removes stale cells on a smaller snapshot and grows without duplicates", () => {
+    const document = new FakeSvgDocument();
+    const container = new FakeSvgElement("div", document);
+    const renderer = new SvgRenderer();
+    renderer.initialize(container as unknown as HTMLElement);
+
+    renderer.render(makeWorld(2, 2));
+    const svg = container.children[0];
+    const originalRects = svg.descendantsNamed("rect");
+
+    renderer.render(makeWorld(2, 1));
+    const smallerRects = svg.descendantsNamed("rect");
+    expect(smallerRects).toHaveLength(2);
+    expect(smallerRects[0]).toBe(originalRects[0]);
+    expect(smallerRects[1]).toBe(originalRects[1]);
+    expect(originalRects[2].parent).toBeUndefined();
+    expect(originalRects[3].parent).toBeUndefined();
+
+    renderer.render(makeWorld(3, 2));
+    const grownRects = svg.descendantsNamed("rect");
+    expect(grownRects).toHaveLength(6);
+    expect(grownRects[0]).toBe(originalRects[0]);
+    expect(grownRects[1]).toBe(originalRects[1]);
+    expect(grownRects[4].attributes.get("x")).toBe("1");
+    expect(grownRects[4].attributes.get("y")).toBe("1");
+
+    renderer.render(makeWorld(3, 2));
+    expect(svg.descendantsNamed("rect")).toHaveLength(6);
+  });
 });
 
 describe("SvgRenderer cell colors", () => {
