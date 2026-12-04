@@ -156,3 +156,48 @@ describe("SvgRenderer cell geometry", () => {
     secondRects.forEach((rect, index) => expect(rect).toBe(firstRects[index]));
   });
 });
+
+describe("SvgRenderer cell colors", () => {
+  it("distinguishes fuel beds and updates smoke and fire on a reused cell", () => {
+    const document = new FakeSvgDocument();
+    const container = new FakeSvgElement("div", document);
+    const renderer = new SvgRenderer();
+    const world = {
+      ...makeWorld(4, 1),
+      fuelBedCodeByCellId: [0, 1, 2, 3],
+    };
+
+    renderer.initialize(container as unknown as HTMLElement);
+    renderer.render(world);
+    const rects = container.children[0].descendantsNamed("rect");
+    const terrainFills = rects.map((rect) => rect.attributes.get("fill"));
+    expect(terrainFills.every((fill) => fill !== undefined)).toBe(true);
+    expect(new Set(terrainFills).size).toBe(4);
+
+    const cell = world.cellsById.get(0);
+    if (cell === undefined) throw new Error("missing test cell");
+    cell.smokeDensityIndex = 200;
+    renderer.render(world);
+    const smokeFill = rects[0].attributes.get("fill");
+    expect(smokeFill).toBeDefined();
+    expect(smokeFill).not.toBe(terrainFills[0]);
+
+    cell.fireIntensityIndex = 200;
+    renderer.render(world);
+    const lowFireFill = rects[0].attributes.get("fill");
+    expect(lowFireFill).toBeDefined();
+    expect(lowFireFill).not.toBe(smokeFill);
+
+    cell.fireIntensityIndex = 800;
+    renderer.render(world);
+    const strongFireFill = rects[0].attributes.get("fill");
+    expect(strongFireFill).toBeDefined();
+    expect(strongFireFill).not.toBe(lowFireFill);
+
+    cell.fireIntensityIndex = 0;
+    cell.smokeDensityIndex = 0;
+    renderer.render(world);
+    expect(rects[0].attributes.get("fill")).toBe(terrainFills[0]);
+    expect(container.children[0].descendantsNamed("rect")[0]).toBe(rects[0]);
+  });
+});

@@ -1,6 +1,11 @@
 import type { GridDimensions } from "../simulation/types";
 import type { ClientWorldState } from "../state/clientWorldState";
 
+const TERRAIN_FILLS = ["#708b4e", "#76634b", "#52785b", "#a0835e"] as const;
+const SMOKE_FILL = "#8b9298";
+const FIRE_FILL = "#e76b36";
+const STRONG_FIRE_FILL = "#ffb04a";
+
 /** Owns SVG DOM nodes; React will only mount its container later. */
 export class SvgRenderer {
   private renderer: SVGSVGElement | undefined;
@@ -57,6 +62,22 @@ export class SvgRenderer {
       );
       rect.setAttribute("width", "1");
       rect.setAttribute("height", "1");
+
+      const cell = world.cellsById.get(cellId);
+      if (cell === undefined) throw new Error(`missing client cell ${cellId}`);
+      const terrainFill = TERRAIN_FILLS[world.fuelBedCodeByCellId[cellId]];
+      if (terrainFill === undefined) {
+        throw new RangeError(`unknown fuel-bed code for cell ${cellId}`);
+      }
+
+      const fill = cell.fireIntensityIndex >= 750
+        ? STRONG_FIRE_FILL
+        : cell.fireIntensityIndex > 0
+          ? FIRE_FILL
+          : cell.smokeDensityIndex > 0
+            ? SMOKE_FILL
+            : terrainFill;
+      rect.setAttribute("fill", fill);
     }
   }
 
