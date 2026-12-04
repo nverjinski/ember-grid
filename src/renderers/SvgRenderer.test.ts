@@ -231,3 +231,42 @@ describe("SvgRenderer cell colors", () => {
     expect(container.children[0].descendantsNamed("rect")[0]).toBe(rects[0]);
   });
 });
+
+describe("SvgRenderer sensors", () => {
+  it("keeps sparse-ID markers above cells and updates status, location, and membership", () => {
+    const document = new FakeSvgDocument();
+    const container = new FakeSvgElement("div", document);
+    const renderer = new SvgRenderer();
+    const world = makeWorld(2, 2);
+    world.sensorsById.set(3, { sensorId: 3, cellId: 1, kind: "temperature", status: "active" });
+    world.sensorsById.set(19, { sensorId: 19, cellId: 2, kind: "smoke", status: "failed" });
+
+    renderer.initialize(container as unknown as HTMLElement);
+    renderer.render(world);
+
+    const svg = container.children[0];
+    expect(svg.children).toHaveLength(2);
+    expect(svg.children[0].descendantsNamed("rect")).toHaveLength(4);
+    const markers = svg.children[1].descendantsNamed("circle");
+    expect(markers).toHaveLength(2);
+    expect(markers.map((marker) => [
+      marker.attributes.get("data-sensor-id"),
+      marker.attributes.get("cx"),
+      marker.attributes.get("cy"),
+    ])).toEqual([["3", "1.5", "0.5"], ["19", "0.5", "1.5"]]);
+    expect(markers[0].attributes.get("fill")).not.toBe(markers[1].attributes.get("fill"));
+
+    world.sensorsById.set(3, { sensorId: 3, cellId: 3, kind: "temperature", status: "failed" });
+    world.sensorsById.delete(19);
+    renderer.render(world);
+    const updatedMarkers = svg.children[1].descendantsNamed("circle");
+    expect(updatedMarkers).toEqual([markers[0]]);
+    expect(updatedMarkers[0].attributes.get("cx")).toBe("1.5");
+    expect(updatedMarkers[0].attributes.get("cy")).toBe("1.5");
+    expect(updatedMarkers[0].attributes.get("fill")).toBe(markers[1].attributes.get("fill"));
+    expect(markers[1].parent).toBeUndefined();
+
+    renderer.render(world);
+    expect(svg.children[1].descendantsNamed("circle")).toEqual([markers[0]]);
+  });
+});
